@@ -19,6 +19,17 @@ locals {
     },
     var.tags
   )
+
+  bucket_tags = {
+    for bucket_name in local.bucket_names :
+    bucket_name => merge(
+      local.common_tags,
+      {
+        Name = bucket_name
+      },
+      lookup(var.bucket_specific_tags, bucket_name, {})
+    )
+  }
 }
 
 resource "aws_s3_bucket" "this" {
@@ -26,12 +37,11 @@ resource "aws_s3_bucket" "this" {
 
   bucket = each.value
 
-  tags = merge(
-    local.common_tags,
-    {
-      Name = each.value
-    }
-  )
+  tags = local.bucket_tags[each.value]
+
+  lifecycle {
+    prevent_destroy = contains(var.protected_bucket_names, each.value)
+  }
 }
 
 resource "aws_s3_bucket_versioning" "this" {
