@@ -10,7 +10,9 @@ terraform {
 }
 
 locals {
-  bucket_names = toset(var.bucket_names)
+  bucket_names           = toset(var.bucket_names)
+  protected_bucket_names = setintersection(local.bucket_names, var.protected_bucket_names)
+  standard_bucket_names  = setsubtract(local.bucket_names, local.protected_bucket_names)
 
   common_tags = merge(
     {
@@ -32,20 +34,28 @@ locals {
   }
 }
 
-resource "aws_s3_bucket" "this" {
-  for_each = local.bucket_names
+resource "aws_s3_bucket" "standard" {
+  for_each = local.standard_bucket_names
+
+  bucket = each.value
+
+  tags = local.bucket_tags[each.value]
+}
+
+resource "aws_s3_bucket" "protected" {
+  for_each = local.protected_bucket_names
 
   bucket = each.value
 
   tags = local.bucket_tags[each.value]
 
   lifecycle {
-    prevent_destroy = contains(var.protected_bucket_names, each.value)
+    prevent_destroy = true
   }
 }
 
 resource "aws_s3_bucket_versioning" "this" {
-  for_each = aws_s3_bucket.this
+  for_each = merge(aws_s3_bucket.standard, aws_s3_bucket.protected)
 
   bucket = each.value.id
 
@@ -55,7 +65,7 @@ resource "aws_s3_bucket_versioning" "this" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
-  for_each = aws_s3_bucket.this
+  for_each = merge(aws_s3_bucket.standard, aws_s3_bucket.protected)
 
   bucket = each.value.id
 
@@ -67,7 +77,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
 }
 
 resource "aws_s3_bucket_public_access_block" "this" {
-  for_each = aws_s3_bucket.this
+  for_each = merge(aws_s3_bucket.standard, aws_s3_bucket.protected)
 
   bucket = each.value.id
 
@@ -78,7 +88,7 @@ resource "aws_s3_bucket_public_access_block" "this" {
 }
 
 resource "aws_s3_bucket_ownership_controls" "this" {
-  for_each = aws_s3_bucket.this
+  for_each = merge(aws_s3_bucket.standard, aws_s3_bucket.protected)
 
   bucket = each.value.id
 
@@ -88,7 +98,7 @@ resource "aws_s3_bucket_ownership_controls" "this" {
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
-  for_each = aws_s3_bucket.this
+  for_each = merge(aws_s3_bucket.standard, aws_s3_bucket.protected)
 
   bucket = each.value.id
 
